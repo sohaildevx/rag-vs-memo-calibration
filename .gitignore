@@ -1,0 +1,35 @@
+# ── Data: auto-downloaded by the notebook from HF dataset Glow-AI/MeMo ──────
+# (the corpus is third-party; the notebook's download cell fetches both files,
+#  so anyone running it gets them without this repo hosting them)
+nqa_questions.jsonl
+nqa_corpus.jsonl
+
+# ── Third-party material: not ours to redistribute ───────────────────────────
+memo_paper.html
+MeMo/
+
+# ── Experiment outputs: commit the REAL ones deliberately after the 293-run ──
+results.json
+results.csv
+figures.png
+
+# ── Internal working notes (external-review feedback, prepared Q&A answers,    │
+#    verbatim verification quotes). Not research output. Delete these three     │
+#    lines only if you ever decide you WANT them public.                        │
+PAPER_SECTIONS.md
+RESEARCH_BRIEF.md
+NOTES_verification.md
+
+# ── Local scratch / one-off helpers (superseded or regenerated on demand) ─────
+_*.py
+_bib_out.txt
+FIXED_cell_interface.py
+
+# ── Python / Colab / OS ──────────────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+.ipynb_checkpoints/
+.venv/
+venv/
+Thumbs.db
+.DS_Store
