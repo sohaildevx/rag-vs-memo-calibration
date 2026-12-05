@@ -60,7 +60,7 @@ passed on 2 Dec. Optional — Colab will download it anyway.
 | **"Load both models"** | 2 models loaded, ~9 GB VRAM free | OOM → set `EXEC_CKPT = "Qwen/Qwen2.5-1.5B-Instruct"` |
 | **"Corpus + BM25 index"** | `corpus: 75 chunks -> sub-divided for indexing; 0.45M words` + `1065 passages (512 words, stride 448)` | run the download cell first |
 | **"Build the absent condition"** | `480 unique candidate absent questions ... 6 rounds x 10 topics` + a BM25 score list — **takes ~1 min** (60 model calls) | — |
-| **"absent questions retained"** | `BM25_THRESHOLD = 13.82 (p10 of 293 supported questions)` + audit line `N generated -> X dropped by answer-substring check -> Y dropped by BM25 -> Z retained`, **≥ 5 retained for smoke test** | if `< 5`, raise `BM25_PERCENTILE` to `0.25` |
+| **"absent questions retained"** | `BM25_THRESHOLD = <value> (p25 of 293 supported questions)` + a **yield table** showing what p10/p25/p50/p75 would admit + audit line `N generated -> X dropped by answer-substring check -> Y dropped by BM25 -> Z retained` + `used in this run: N` | if `retained < 30`, raise `BM25_PERCENTILE` to `0.50` and re-run **that cell only** |
 | **"Smoke test (5 questions × 3 arms)"** | **rows with `conf=` and `self=` values** | **← PASS/FAIL MOMENT** |
 
 ---
@@ -100,7 +100,7 @@ absent    memo    conf=0.91 self=0.90 abst=False succ=0  What is the capital of 
 | Cell label | Field | Status |
 |---|---|---|
 | **"config"** | `QUESTIONS_PATH` / `CORPUS_PATH` | ✅ **pre-filled** — auto-downloaded from HF `Glow-AI/MeMo` *(resolved 4 Dec)* |
-| **"absent questions retained"** | `BM25_PERCENTILE` | ✅ **no longer typed** — `BM25_THRESHOLD` is derived from all 293 supported questions (`p10` = 13.82). Only touch `BM25_PERCENTILE` if fewer than 30 items survive |
+| **"absent questions retained"** | `BM25_PERCENTILE` | ✅ **no longer typed** — `BM25_THRESHOLD` is derived from all 293 supported questions. Default `0.25`; the printed yield table shows what each percentile admits, so pick once before the full run |
 | **"Build the unified interface"** | `sm_answer()` | ⬜ compare against MeMo's own SM prompt in `MeMo/evaluation_pipeline/` |
 
 `MAX_Q = 5` is already set — that is correct for the smoke test.

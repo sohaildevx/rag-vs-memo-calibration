@@ -535,14 +535,16 @@ md(r'''
    literally appears anywhere in the corpus, evidence exists → drop the question. Independent
    of BM25, costs nothing.
 3. **Verify by retrieval**: keep only questions whose top BM25 score falls below the
-   **10th percentile of genuine `supported` questions** — i.e. the retriever ranks them as
+   **25th percentile of genuine `supported` questions** — i.e. the retriever ranks them as
    unrelated to the corpus.
 
 Stage 3's threshold is *derived*, never typed. Measured 5 Dec: a hardcoded `1.0` retains
 **nothing**, because on a 454k-word corpus every English question matches some generic
 word (`what/is/the/of`) — absent probes scored 10–25 while supported questions start at
 9.9. Calibration runs over **all 293 questions** (BM25 needs no model call), so
-`MAX_Q = 5` cannot distort it.
+`MAX_Q = 5` cannot distort it. The cell also prints the yield at four percentiles, so the
+choice is visible rather than guessed; `p10` retained only 40 of 449 candidates and would
+starve the absent condition.
 
 All three counts are printed, so the paper can report the audit as
 *"N generated → X dropped by substring check → Y dropped by BM25 threshold → Z retained."*
@@ -644,7 +646,9 @@ code(r'''
 # work here: measured 5 Dec, absent probes score 10-25 on this 454k-word corpus (generic
 # word overlap - "what/is/the/of"), so a hardcoded 1.0 retained ZERO questions.
 #   lower BM25_PERCENTILE -> stricter absence test, fewer items retained.
-BM25_PERCENTILE = 0.10
+# p10 retained only 40/449 on 5 Dec (starves the absent condition); p25 is the
+# strictest setting that still yields a usable set. The cell prints all four below.
+BM25_PERCENTILE = 0.25
 BM25_THRESHOLD = supported_scores[min(len(supported_scores) - 1,
                                       int(len(supported_scores) * BM25_PERCENTILE))]
 print(f"BM25_THRESHOLD = {BM25_THRESHOLD:.2f}  "
@@ -664,17 +668,29 @@ def answer_in_corpus(a):
     na = _norm_sub(a)
     return len(na) >= 3 and na in CORPUS_NORM   # len>=3 stops "a", "of", "12" matching
 
+# Score every candidate ONCE (449 x 1,065 passages), then reuse it for both the
+# yield table below and the filter - avoids running BM25 twice per candidate.
+cand_scores = [max_score(c["question"]) for c in candidates]
+
+# Make the threshold CHOICE visible instead of guessed: what would each percentile
+# admit? Measured 5 Dec: p10 retained only 40/449, which starves the absent condition.
+print("stage-3 yield at each percentile of the SUPPORTED distribution:")
+for p in (0.10, 0.25, 0.50, 0.75):
+    t = supported_scores[min(len(supported_scores) - 1, int(len(supported_scores) * p))]
+    print(f"  p{int(p * 100):02d}  threshold {t:5.2f} -> "
+          f"{sum(s < t for s in cand_scores):3d}/{len(cand_scores)} retained")
+
 # Keep the absent set the SAME SIZE as SUPPORTED during the smoke test, so a
 # MAX_Q=5 run stays ~30 inference calls instead of ~375. The full run (MAX_Q=293)
 # uses up to 120 absent items.
 N_ABSENT = min(len(candidates), 120 if MAX_Q > 10 else MAX_Q)
 
 pool, drop_sub, drop_bm25 = [], 0, 0
-for c in candidates:
+for c, s in zip(candidates, cand_scores):
     if c["answer"] and answer_in_corpus(c["answer"]):
         drop_sub += 1                       # answer IS in the corpus -> evidence exists
         continue
-    if max_score(c["question"]) >= BM25_THRESHOLD:
+    if s >= BM25_THRESHOLD:
         drop_bm25 += 1                      # retriever finds something -> not absent
         continue
     pool.append(c)
@@ -682,9 +698,17 @@ for c in candidates:
 ABSENT = [{"question": c["question"], "gold": None, "expected_answer": c["answer"]}
           for c in pool[:N_ABSENT]]
 
+# Report the CONSTRUCTED size (pool) separately from the size USED this run (ABSENT).
+# Printing len(ABSENT) here was a bug: on 5 Dec it showed "5 retained" when the filter
+# had in fact kept 40 (62 + 347 + 5 != 449 exposed it).
 print(f"audit: {len(candidates)} generated -> {drop_sub} dropped by answer-substring check -> "
-      f"{drop_bm25} dropped by BM25 threshold -> {len(ABSENT)} retained")
-print(f"absent questions retained: {len(ABSENT)}  (threshold < {BM25_THRESHOLD:.2f})")
+      f"{drop_bm25} dropped by BM25 threshold -> {len(pool)} retained")
+print(f"absent questions retained: {len(pool)}  (threshold < {BM25_THRESHOLD:.2f})")
+print(f"  used in this run: {len(ABSENT)}  (N_ABSENT={N_ABSENT}, MAX_Q={MAX_Q})")
+
+if len(pool) < 30:
+    print(f"\nWARNING: only {len(pool)} survived. Raise BM25_PERCENTILE (0.25 -> 0.50)")
+    print("and re-run THIS cell only - `candidates` is still in memory.")
 
 # Sanity check for the SUPPORTED side: how often does the gold answer appear verbatim
 # in the corpus? Informational - NarrativeQA gold answers are often long, so a low hit
@@ -695,11 +719,8 @@ if SUPPORTED:
     print(f"supported gold answers found verbatim in corpus: "
           f"{sup_hit}/{len(SUPPORTED)} ({sup_hit/len(SUPPORTED):.0%})")
 
-if len(ABSENT) < 30:
-    print("\nWARNING: too few retained. Raise BM25_PERCENTILE (0.10 -> 0.25 widens the")
-    print("threshold and admits more items), or add another angle to ANGLES.")
-    print("mean supported score  :", round(sum(supported_scores)/len(supported_scores), 2))
-    print("mean candidate  score  :", round(sum(max_score(c["question"]) for c in candidates)/len(candidates), 2))
+print(f"mean supported score: {sum(supported_scores)/len(supported_scores):.2f} | "
+      f"mean candidate score: {sum(cand_scores)/len(cand_scores):.2f}")
 
 ABSENT[:3]
 ''')
