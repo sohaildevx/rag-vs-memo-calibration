@@ -607,12 +607,17 @@ Return ONLY JSON: {{"items": [{{"question": "...", "answer": "..."}}]}}"""
 # would leave the smoke test short of its 5-item minimum. Each round is 10 model
 # calls; the whole loop is ~1 minute on a T4.
 candidates, seen = [], set()
-for angle in ANGLES:
+for i, angle in enumerate(ANGLES, 1):
+    n_before = len(candidates)
     for c in make_absent_candidates(angle=angle):
         key = " ".join(c["question"].lower().split())
         if key not in seen:
             seen.add(key)
             candidates.append(c)
+    # progress is essential: this loop is 60 model calls and otherwise silent,
+    # which looks exactly like a hang (12-min stall reported 5 Dec).
+    print(f"  round {i}/{len(ANGLES)}  {angle:26s} -> "
+          f"{len(candidates) - n_before} new, {len(candidates)} unique so far", flush=True)
 
 print(f"{len(candidates)} unique candidate absent questions "
       f"({sum(1 for c in candidates if c['answer'])} with an expected answer, "
