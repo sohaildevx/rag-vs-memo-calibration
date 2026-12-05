@@ -170,15 +170,15 @@ CORPUS_PATH    = "nqa_corpus.jsonl"      # 75 chunks from 10 documents
 MEMORY_CKPT    = "Glow-AI/QWEN2.5-1.5b_instruct-NQA10_step1-5_batchsize512_best_epoch"
 EXEC_CKPT      = "Qwen/Qwen2.5-3B-Instruct"
 
-# Experiment scale - start at 5 for the smoke test, then raise to 293
-MAX_Q          = 5
+# Experiment scale. Smoke test passed 5 Dec (30/30 runs, no OOM) -> FULL RUN.
+MAX_Q          = 293
 
 # BM25 top-k: fixed a priori at 4, never tuned, applied identically to every arm
 # that uses retrieval. Document this value in the Methodology section.
 RETRIEVE_K     = 4
 
 # Passage size for the retrieval index. MeMo's prepared corpus ships ~6,400-word
-# chunks: retrieving 4 of them = ~33k tokens, which is past Qwen2.5's 32,768-token
+# chunks: retrieving 4 of them = ~40,900 tokens, which is past Qwen2.5's 32,768-token
 # window and OOMs a T4 (hit on 5 Dec). Both values fixed a priori, never tuned.
 PASSAGE_WORDS  = 512      # words per passage
 PASSAGE_STRIDE = 448      # 64-word overlap, so an answer straddling a boundary survives
