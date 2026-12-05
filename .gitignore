@@ -23,7 +23,7 @@ NOTES_verification.md
 # ── Local scratch / one-off helpers (superseded or regenerated on demand) ─────
 _*.py
 _bib_out.txt
-FIXED_cell_interface.py
+FIXED_cell_*.py
 
 # ── Python / Colab / OS ──────────────────────────────────────────────────────
 __pycache__/
