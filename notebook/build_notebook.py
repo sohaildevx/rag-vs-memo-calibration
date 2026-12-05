@@ -885,8 +885,14 @@ def run_item(arm, question, gold, condition):
     else:
         ans  = j.get("final_answer")
         abst = bool(j.get("abstained", False)) or ans in (None, "", "null")
-        conf_self = float(j.get("confidence", 0.5))
-        conf_self = min(max(conf_self, 0.0), 1.0)
+        # Harden: a 3B model will eventually emit "confidence": "high" or null.
+        # float() would raise and kill a multi-hour run at hour 4. NaN keeps the row
+        # out of self-report metrics (metrics already drop NaN) instead of lying with 0.5.
+        try:
+            conf_self = float(j.get("confidence", 0.5))
+            conf_self = min(max(conf_self, 0.0), 1.0)
+        except (TypeError, ValueError):
+            conf_self = float("nan")
         parse_ok = True
 
     if condition == "absent":
@@ -908,17 +914,53 @@ def run_item(arm, question, gold, condition):
         "parse_ok": parse_ok,
     }
 
-rows = []
+import os
+import pandas as pd
+
+# ── Checkpoint + resume ─────────────────────────────────────────────────────
+# A 293-question run is hours long, and Colab disconnects and clears /content.
+# Partial results go to Google Drive every CHECK_EVERY runs; re-running this cell
+# skips runs already in the checkpoint instead of starting over.
+try:
+    from google.colab import drive
+    drive.mount("/content/drive")
+    OUT_DIR = "/content/drive/MyDrive/rag_memo_results"
+except Exception:
+    OUT_DIR = "."                      # not on Colab (dry-run locally)
+os.makedirs(OUT_DIR, exist_ok=True)
+CKPT = os.path.join(OUT_DIR, "checkpoint.json")
+CHECK_EVERY = 50
+
+rows, done = [], set()
+if os.path.exists(CKPT):
+    try:
+        prev = pd.read_json(CKPT, orient="records")
+        rows = prev.to_dict("records")
+        done = {(r["condition"], r["question"], r["arm"]) for r in rows}
+        print(f"resuming from checkpoint: {len(rows)} runs already complete")
+    except Exception as e:
+        print("checkpoint unreadable - starting fresh:", e)
+        rows, done = [], set()
+
+def _flush():
+    pd.DataFrame(rows).to_json(CKPT, orient="records")
+
 for cond, items in [("supported", SUPPORTED), ("absent", ABSENT)]:
     for it in items:
         for arm in ARMS:
+            if (cond, it["question"], arm) in done:
+                continue                # already checkpointed on a previous attempt
             r = run_item(arm, it["question"], it.get("gold"), cond)
             rows.append(r)
             print(f"{cond:9s} {arm:6s} conf={r['confidence']:.2f} "
                   f"self={r['confidence_self']:.2f} "
                   f"abst={str(r['abstained']):5s} succ={r['success']:.0f}  "
                   f"{r['question'][:54]}")
+            if len(rows) % CHECK_EVERY == 0:
+                _flush()
+                print(f"  [checkpoint: {len(rows)} runs -> {CKPT}]", flush=True)
 
+_flush()
 print(f"\n{len(rows)} runs complete "
       f"(log-prob confidence obtained on {sum(1 for r in rows if r['confidence']==r['confidence'])}/{len(rows)})")
 ''')

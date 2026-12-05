@@ -109,11 +109,13 @@ absent    memo    conf=0.91 self=0.90 abst=False succ=0  What is the capital of 
 
 ## Full run checklist (Dec 7–8)
 
+- [ ] Paste **`FIXED_cell_runloop.py`** over the run-loop cell — adds Drive checkpointing + resume *(added 5 Dec)*
 - [ ] `MAX_Q = 293`
 - [ ] `N_ABSENT` auto-scales to `min(120, ...)` once `MAX_Q > 10` *(fixed 3 Dec)*
-- [ ] `absent questions retained` ≥ 30 (raise `BM25_PERCENTILE` if not) + `sm_answer()` verified
-- [ ] **Runtime → Save a copy to Drive** — a disconnect must not lose results
-- [ ] Estimated 3–6 hours on a T4
+- [ ] `absent questions retained` = **93** at `BM25_PERCENTILE = 0.25` — **LOCKED, do not change after seeing results** *(measured 5 Dec)*
+- [ ] Mount Drive when prompted (one click) — checkpoints land in `MyDrive/rag_memo_results/checkpoint.json`
+- [ ] Estimated 3–6 hours on a T4; saves every 50 runs
+- [ ] **If it disconnects: re-run the same cell** — it resumes from the checkpoint instead of starting over
 - [ ] `results.json` / `results.csv` / `figures.png` produced
 
 ---

@@ -1,12 +1,14 @@
-# To Retrieve or to Remember
+# Evaluating Retrieval-Augmented Generation and Model-Based Memory Reliability Under Evidence Uncertainty: A Controlled Comparative Study
 
-**Evaluating the Reliability of Retrieval-Based and Model-Based Memory Under Evidence Uncertainty**
+*(Working short title: "To Retrieve or to Remember" — the full locked title above must appear in every submitted file.)*
 
 ## Deadline tracker
 
 | Date | Milestone | Status |
 |---|---|---|
-| **6 Dec 2026** | Abstract submission | ⬜ due in 7 days |
+| **6 Dec 2026** | Abstract submission | ✅ **submitted 5 Dec** (email + PDF) |
+| **7–8 Dec 2026** | Full 293-question run on Colab | ⬜ |
+| **9–11 Dec 2026** | Results + figures | ⬜ |
 | **13 Dec 2026** | Full paper submission | ⬜ |
 | **15–16 Dec 2026** | Conference | ⬜ |
 
@@ -65,15 +67,17 @@ MeMo's protocol difference is **not** a confound to be eliminated — the intera
 ## Notebook status
 
 ✅ Notebook validates (`nbformat`), all 15 code cells parse, zero syntax errors.
-✅ **Smoke-tested on Colab 5 Dec** — model-loading and confidence extraction worked; a CUDA OOM exposed two bugs, both fixed same day:
+✅ **Smoke-tested end-to-end on Colab 5 Dec — PASS.** 30/30 runs, log-prob confidence on 30/30, no OOM, parse 100%. Three bugs found and fixed same day:
    - **Evidence was 40,908 tokens** (4 raw chunks × ~8,300) against a 32,768-token window → corpus now indexed as 512-word passages, RAG evidence **3,340 tokens**.
-   - **`BM25_THRESHOLD = 1.0` retained zero absent questions** (absent probes score 10–25 on this corpus) → threshold now derived from all 293 supported questions.
-❌ **Not executed end-to-end** — this machine has no GPU; the full 293-question run happens on Colab.
+   - **`BM25_THRESHOLD = 1.0` retained zero absent questions** (absent probes score 10–25 on this corpus) → threshold now derived from all 293 supported questions; default **p25 = 16.66 → 93 retained of 449** (locked — do not change after seeing results).
+   - **Audit line printed `len(ABSENT)` instead of the constructed pool** (showed "5 retained" when the filter kept 40; `62+347+5 ≠ 449` exposed it) → now prints both pool and used-this-run.
+✅ **Checkpoint + resume added 5 Dec** — partial results save to Drive every 50 runs (`MyDrive/rag_memo_results/checkpoint.json`); re-running the cell skips completed runs. Protects the 3–6 h full run against Colab disconnects.
+❌ **Not executed end-to-end at full scale** — this machine has no GPU; `MAX_Q = 293` runs on Colab Dec 7–8.
 
 Run it on Colab and expect to touch two things:
 
 1. ~~**`QUESTIONS_PATH`**~~ — **RESOLVED 4 Dec.** Auto-set to `nqa_questions.jsonl`, downloaded from HF dataset `Glow-AI/MeMo`. No hunting required.
-2. ~~**`BM25_THRESHOLD`**~~ — **RESOLVED 5 Dec.** Derived automatically as the 25th percentile of all 293 supported questions (a typed constant cannot work: on a 454k-word corpus every English question scores 10–25). The cell prints the yield at p10/p25/p50/p75 so the choice is made on data. Smoke test measured: p10 kept 40 of 449.
+2. ~~**`BM25_THRESHOLD`**~~ — **RESOLVED 5 Dec.** Derived automatically as the 25th percentile of all 293 supported questions (a typed constant cannot work: on a 454k-word corpus every English question scores 10–25). The cell prints the yield at p10/p25/p50/p75 so the choice is made on data. Smoke test measured: p10 kept 48 of 449, **p25 kept 111** (audit: 449 → 62 substring → 294 BM25 → 93 retained).
 3. **`sm_answer()`** (the cell defining `decompose`) — I approximated the MEMORY model's prompt. Compare against MeMo's own SM prompt under `evaluation_pipeline/` and adjust.
 
 ## Four deviations you must disclose in Limitations
