@@ -58,19 +58,22 @@ Dec 12–13       Intro, Related Work, Limitations; format per CFP; SUBMIT
 | Measure | Why |
 |---|---|
 | **Evidence token count per arm** (RAG passages vs. MeMo sub-Q/A pairs) | Controls the "different context length" objection. Report mean ± SD per arm. ✅ **recorded automatically** (`evidence_tokens`, shown per arm in the summary table). |
-| **Does the corpus support the `absent` condition?** | ✅ **two automatic checks**: each absent question's expected answer is searched as a substring of the corpus, and its top BM25 score must fall below `BM25_THRESHOLD`. Both drop counts are printed as an audit line. Plus the supported-side sanity check (`supported gold answers found verbatim in corpus`). |
+| **Does the corpus support the `absent` condition?** | ✅ **two automatic checks**: each absent question's expected answer is searched as a substring of the corpus, and its top BM25 score must fall below `BM25_THRESHOLD` — **derived** as the 10th percentile of all 293 supported questions. Both drop counts are printed as an audit line. Plus the supported-side sanity check (`supported gold answers found verbatim in corpus`). |
 
 MeMo's protocol difference is **not** a confound to be eliminated — the interaction protocol *is part of* the memory paradigm. Equalising it would destroy the comparison. State this explicitly, then report the two measures above so reviewers can see the residual differences.
 
 ## Notebook status
 
 ✅ Notebook validates (`nbformat`), all 15 code cells parse, zero syntax errors.
-❌ **Not executed** — this machine has no GPU and the models are too large to fetch here.
+✅ **Smoke-tested on Colab 5 Dec** — model-loading and confidence extraction worked; a CUDA OOM exposed two bugs, both fixed same day:
+   - **Evidence was 40,908 tokens** (4 raw chunks × ~8,300) against a 32,768-token window → corpus now indexed as 512-word passages, RAG evidence **3,340 tokens**.
+   - **`BM25_THRESHOLD = 1.0` retained zero absent questions** (absent probes score 10–25 on this corpus) → threshold now derived from all 293 supported questions.
+❌ **Not executed end-to-end** — this machine has no GPU; the full 293-question run happens on Colab.
 
 Run it on Colab and expect to touch two things:
 
 1. ~~**`QUESTIONS_PATH`**~~ — **RESOLVED 4 Dec.** Auto-set to `nqa_questions.jsonl`, downloaded from HF dataset `Glow-AI/MeMo`. No hunting required.
-2. **`BM25_THRESHOLD`** (the cell defining `answer_in_corpus`) — tune from the score distribution printed in the candidate-generation cell above it.
+2. ~~**`BM25_THRESHOLD`**~~ — **RESOLVED 5 Dec.** Derived automatically as the 10th percentile of all 293 supported questions (a typed constant cannot work: on a 454k-word corpus every English question scores 10–25). Only `BM25_PERCENTILE` remains, and only if fewer than 30 absent items survive.
 3. **`sm_answer()`** (the cell defining `decompose`) — I approximated the MEMORY model's prompt. Compare against MeMo's own SM prompt under `evaluation_pipeline/` and adjust.
 
 ## Four deviations you must disclose in Limitations

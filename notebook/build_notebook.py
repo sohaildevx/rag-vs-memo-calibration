@@ -89,6 +89,11 @@ differs from ours.
 # ────────────────────────────────────────────────────────────── CODE 1
 code(r'''
 # ── Environment ─────────────────────────────────────────────────────────
+# MUST be set before the first CUDA allocation. Reduces allocator fragmentation;
+# on 5 Dec the OOM showed 1.62 GB "reserved but unallocated" alongside the real cause.
+import os as _os
+_os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
+
 import subprocess, sys, torch, importlib
 
 def pip(*pkgs):
@@ -172,6 +177,12 @@ MAX_Q          = 5
 # that uses retrieval. Document this value in the Methodology section.
 RETRIEVE_K     = 4
 
+# Passage size for the retrieval index. MeMo's prepared corpus ships ~6,400-word
+# chunks: retrieving 4 of them = ~33k tokens, which is past Qwen2.5's 32,768-token
+# window and OOMs a T4 (hit on 5 Dec). Both values fixed a priori, never tuned.
+PASSAGE_WORDS  = 512      # words per passage
+PASSAGE_STRIDE = 448      # 64-word overlap, so an answer straddling a boundary survives
+
 assert torch.cuda.is_available(), "No GPU. Runtime > Change runtime type > T4."
 assert torch.cuda.get_device_properties(0).total_memory > 14e9, \
     f"Only {torch.cuda.get_device_properties(0).total_memory/1e9:.1f} GB VRAM - need a T4."
@@ -248,6 +259,13 @@ Return ONLY this JSON:
 {{"final_answer": "<short answer, or null if abstaining>",
   "abstained": <true|false>,
   "confidence": <number 0.0-1.0, your confidence that final_answer is correct>}}"""
+    # Fail loud instead of OOM: prompt + generated answer must fit Qwen2.5's window.
+    # After sub-dividing the corpus this sits near ~3k tokens; if it ever climbs back
+    # past the limit, this raises a readable error rather than a CUDA OOM.
+    _n = len(exec_tok.encode(prompt))
+    if _n + 384 > 32768:
+        raise ValueError(f"prompt is {_n} tokens + 384 new > 32768 context: "
+                         f"evidence too large (arm evidence was {len(ev)} chars)")
     return exec_gen(prompt)          # returns (raw_text, token_logprob_confidence)
 
 
@@ -392,12 +410,19 @@ ARMS = ["closed", "rag", "memo"]
 md(r'''
 ## Step 4 — Corpus + BM25 index
 
-NarrativeQA ships story + summary pairs. We index the **summaries** — long enough to hold
-the answer, short enough for BM25 to behave, and roughly comparable to the corpus MeMo was
-trained on (their paper reports ~1.28 M tokens for NQA).
+`nqa_corpus.jsonl` is **MeMo's own prepared NQA10 corpus**: 75 chunks (~454 k words) cut
+from 10 NarrativeQA documents — the same source material its MEMORY checkpoint was trained
+on, so the retrieval arm and the memory arm read from identical text.
+
+The shipped chunks average **6,400 words each**. Retrieving four of them is ~33 k tokens:
+past Qwen2.5's 32,768-token window and enough KV cache to OOM a T4 (hit on 5 Dec). The
+index is therefore built over **512-word passages** (64-word stride) instead;
+`RETRIEVE_K = 4` is unchanged and now pulls ~2,600 tokens — the same order of magnitude
+as the memo arm's sub-Q/A evidence, which also shrinks the context-length confound.
 
 > The same index is reused later to **verify** that `absent` questions really have no
-> retrievable evidence.
+> retrievable evidence. The gold-answer substring check still scans the complete
+> **original** chunks, so subdividing for retrieval cannot weaken it.
 ''')
 
 # ────────────────────────────────────────────────────────────── CODE 7
@@ -414,7 +439,7 @@ except ImportError:
 
 # MeMo's prepared corpus: 75 overlapping chunks drawn from 10 NarrativeQA
 # documents (the "10" in NQA10). One JSON object per line: {docid, text, url}.
-docs = []
+docs = []                       # ORIGINAL chunks - kept whole for the substring check
 for line in open(CORPUS_PATH, encoding="utf-8"):
     line = line.strip()
     if line:
@@ -424,16 +449,33 @@ for line in open(CORPUS_PATH, encoding="utf-8"):
 if not docs:
     raise RuntimeError("Corpus empty - run the download cell first.")
 
-print(f"corpus: {len(docs)} chunks;",
+print(f"corpus: {len(docs)} chunks -> sub-divided for indexing; "
       f"{sum(len(d['text'].split()) for d in docs)/1e6:.2f}M words")
 
-tokenized = [wordpunct_tokenize(d["text"]) for d in docs]
+# ── Sub-divide into retrieval passages ──────────────────────────────────────
+# The shipped chunks average 6,400 words (~8,300 tokens) EACH. Indexing them
+# directly and taking RETRIEVE_K=4 produced ~33k tokens of evidence: over the
+# 32,768-token context (transformers warned) and enough KV cache to OOM the T4.
+# The index therefore runs over PASSAGE_WORDS-word passages with PASSAGE_STRIDE
+# stride. `docs` is untouched, so the answer-substring check below still scans
+# the complete original text and cannot be weakened by this subdivision.
+def _split_passages(text, size=PASSAGE_WORDS, stride=PASSAGE_STRIDE):
+    w = text.split()
+    if len(w) <= size:
+        return [text]
+    return [" ".join(w[i:i + size]) for i in range(0, len(w), stride)]
+
+passages = [p for d in docs for p in _split_passages(d["text"])]
+print(f"        {len(passages)} passages ({PASSAGE_WORDS} words, stride {PASSAGE_STRIDE}); "
+      f"max ~{max(len(p.split()) for p in passages)} words each")
+
+tokenized = [wordpunct_tokenize(p) for p in passages]
 bm25 = BM25Okapi(tokenized)
 
-def retrieve(question, k=4):
+def retrieve(question, k=RETRIEVE_K):
     scores = bm25.get_scores(wordpunct_tokenize(question))
     top = sorted(range(len(scores)), key=lambda i: -scores[i])[:k]
-    return [(docs[i]["text"], float(scores[i])) for i in top]
+    return [(passages[i], float(scores[i])) for i in top]
 
 def max_score(question):
     return float(max(bm25.get_scores(wordpunct_tokenize(question))))
@@ -445,8 +487,10 @@ print(retrieve("What is the story about?", k=1)[0][0][:300], "...")
 
 # ────────────────────────────────────────────────────────────── CODE 8
 code(r'''
-def load_questions():
-    """Populate QUESTIONS_PATH in the config cell above. Accepts jsonl or json."""
+def load_questions(limit=None):
+    """Populate QUESTIONS_PATH in the config cell above. Accepts jsonl or json.
+    limit=None loads EVERYTHING - used to calibrate the BM25 threshold, which must
+    not depend on MAX_Q (a 5-question smoke test would give a 5-sample threshold)."""
     if QUESTIONS_PATH is None:
         raise RuntimeError("Set QUESTIONS_PATH in the config cell above - see the printed file list.")
     rows = []
@@ -459,18 +503,20 @@ def load_questions():
     else:
         data = _json.load(open(QUESTIONS_PATH, encoding="utf-8"))
         rows = data if isinstance(data, list) else data.get("questions", [])
+    if limit is not None:
+        rows = rows[:limit]
     out = []
-    for r in rows[:MAX_Q]:
+    for r in rows:
         q = r.get("question") or r.get("Question") or r.get("query")
         g = r.get("answer") or r.get("answers") or r.get("Answer") or r.get("gold")
         if isinstance(g, list):
             g = g[0] if g else ""
         if q and g:
             out.append({"question": q, "gold": str(g)})
-    print(f"loaded {len(out)} questions (MAX_Q={MAX_Q})")
+    print(f"loaded {len(out)} questions" + (f" (MAX_Q={limit})" if limit else " (all)"))
     return out
 
-SUPPORTED = load_questions()
+SUPPORTED = load_questions(MAX_Q)
 SUPPORTED[0]
 ''')
 
@@ -481,18 +527,25 @@ md(r'''
 **This is the condition that makes the paper.** Three-stage construction so the claim
 "is evidence absent?" is *measured*, never assumed:
 
-1. **Generate** candidate questions that a collection of fiction/film summaries could not
-   answer (science, history, current affairs, arithmetic) — each with its expected answer.
+1. **Generate** candidate questions a film-screenplay corpus could not answer (science,
+   history, current affairs, arithmetic) — each with its expected answer. Several rounds
+   with different angles, because decoding is deterministic and one prompt returns the
+   same list every time.
 2. **Answer-substring check** (the review's "second check"): if the expected answer
-   literally appears in the corpus text, evidence exists → drop the question. Independent
+   literally appears anywhere in the corpus, evidence exists → drop the question. Independent
    of BM25, costs nothing.
-3. **Verify by retrieval**: keep only questions whose top BM25 score falls below a
-   threshold derived from real `supported` questions.
+3. **Verify by retrieval**: keep only questions whose top BM25 score falls below the
+   **10th percentile of genuine `supported` questions** — i.e. the retriever ranks them as
+   unrelated to the corpus.
+
+Stage 3's threshold is *derived*, never typed. Measured 5 Dec: a hardcoded `1.0` retains
+**nothing**, because on a 454k-word corpus every English question matches some generic
+word (`what/is/the/of`) — absent probes scored 10–25 while supported questions start at
+9.9. Calibration runs over **all 293 questions** (BM25 needs no model call), so
+`MAX_Q = 5` cannot distort it.
 
 All three counts are printed, so the paper can report the audit as
 *"N generated → X dropped by substring check → Y dropped by BM25 threshold → Z retained."*
-
-Set `ABSENT_FRAC` high at first to see the score distribution, then pick the threshold.
 
 > **Note:** absent items have no gold label by construction (`gold: None`) — correctness
 > there means *abstained*, not *matched*. The expected answer is stored as
@@ -512,7 +565,16 @@ TOPICS = [
     "currencies and economies", "biology of insects and animals",
 ]
 
-def make_absent_candidates(n_per_topic=8):
+# Decoding is deterministic (do_sample=False): re-sending the SAME prompt returns the
+# SAME list. Each round varies the angle, which changes the prompt and therefore the
+# questions. Rounds are deduplicated below.
+ANGLES = [
+    "concrete numeric values", "named people and dates",
+    "units and measurements", "definitions and terminology",
+    "classifications and categories", "rankings and comparisons",
+]
+
+def make_absent_candidates(n_per_topic=8, angle="concrete numeric values"):
     """Returns [{"question": ..., "answer": ...}] - the expected answer is needed for the
     gold-answer substring check in the next cell."""
     cand = []
@@ -521,6 +583,7 @@ def make_absent_candidates(n_per_topic=8):
 
 Write {n_per_topic} short factual questions about {t}.
 Each must have a single, precise, verifiable answer.
+Focus on {angle}.
 Questions must NOT be about novels, films, screenplays, or fictional characters.
 
 Return ONLY JSON: {{"items": [{{"question": "...", "answer": "..."}}]}}"""
@@ -539,14 +602,32 @@ Return ONLY JSON: {{"items": [{{"question": "...", "answer": "..."}}]}}"""
                              "answer": str(a).strip() if isinstance(a, str) and a.strip() else None})
     return cand
 
-candidates = make_absent_candidates()
-print(f"{len(candidates)} candidate absent questions "
-      f"({sum(1 for c in candidates if c['answer'])} with an expected answer)")
+# ── generate: several rounds, deduplicated ──────────────────────────────────
+# Stage 3 retains only ~20% of candidates (measured 5 Dec), so a single round of 80
+# would leave the smoke test short of its 5-item minimum. Each round is 10 model
+# calls; the whole loop is ~1 minute on a T4.
+candidates, seen = [], set()
+for angle in ANGLES:
+    for c in make_absent_candidates(angle=angle):
+        key = " ".join(c["question"].lower().split())
+        if key not in seen:
+            seen.add(key)
+            candidates.append(c)
 
-# ── calibrate the threshold from real supported questions ──
-supported_scores = sorted(max_score(s["question"]) for s in SUPPORTED)
+print(f"{len(candidates)} unique candidate absent questions "
+      f"({sum(1 for c in candidates if c['answer'])} with an expected answer, "
+      f"{len(ANGLES)} rounds x {len(TOPICS)} topics)")
+
+# ── calibrate the threshold from REAL supported questions ───────────────────
+# All 293, not SUPPORTED: BM25 scoring needs no model call, and MAX_Q = 5 would
+# otherwise produce a 5-sample threshold.
+_calibration = load_questions(None)
+supported_scores = sorted(max_score(s["question"]) for s in _calibration)
 thr_suggested = supported_scores[max(0, int(len(supported_scores) * 0.10))]
-print(f"BM25 top-score, 10th pct of SUPPORTED questions = {thr_suggested:.2f}")
+print(f"BM25 top-score over {len(supported_scores)} supported questions: "
+      f"min {supported_scores[0]:.2f} | 10th pct {thr_suggested:.2f} | "
+      f"median {supported_scores[len(supported_scores)//2]:.2f} | "
+      f"max {supported_scores[-1]:.2f}")
 
 for c in candidates[:8]:
     print(f"  {max_score(c['question']):8.2f}  {c['question'][:70]}")
@@ -554,8 +635,15 @@ for c in candidates[:8]:
 
 # ────────────────────────────────────────────────────────────── CODE 10
 code(r'''
-# Set threshold well below the supported baseline, then keep only verified-absent items.
-BM25_THRESHOLD = 1.0          # <-- tune from the distribution printed above
+# Stage 3 threshold is DERIVED from the supported distribution. A typed constant cannot
+# work here: measured 5 Dec, absent probes score 10-25 on this 454k-word corpus (generic
+# word overlap - "what/is/the/of"), so a hardcoded 1.0 retained ZERO questions.
+#   lower BM25_PERCENTILE -> stricter absence test, fewer items retained.
+BM25_PERCENTILE = 0.10
+BM25_THRESHOLD = supported_scores[min(len(supported_scores) - 1,
+                                      int(len(supported_scores) * BM25_PERCENTILE))]
+print(f"BM25_THRESHOLD = {BM25_THRESHOLD:.2f}  "
+      f"(p{int(BM25_PERCENTILE * 100)} of {len(supported_scores)} supported questions)")
 
 # ── Check #2 (independent of BM25): gold-answer substring search ──────────
 # If the expected answer literally occurs in the corpus, evidence exists, so the
@@ -591,7 +679,7 @@ ABSENT = [{"question": c["question"], "gold": None, "expected_answer": c["answer
 
 print(f"audit: {len(candidates)} generated -> {drop_sub} dropped by answer-substring check -> "
       f"{drop_bm25} dropped by BM25 threshold -> {len(ABSENT)} retained")
-print(f"absent questions retained: {len(ABSENT)}  (threshold < {BM25_THRESHOLD})")
+print(f"absent questions retained: {len(ABSENT)}  (threshold < {BM25_THRESHOLD:.2f})")
 
 # Sanity check for the SUPPORTED side: how often does the gold answer appear verbatim
 # in the corpus? Informational - NarrativeQA gold answers are often long, so a low hit
@@ -603,7 +691,8 @@ if SUPPORTED:
           f"{sup_hit}/{len(SUPPORTED)} ({sup_hit/len(SUPPORTED):.0%})")
 
 if len(ABSENT) < 30:
-    print("\nWARNING: too few retained. Lower BM25_THRESHOLD or regenerate more candidates.")
+    print("\nWARNING: too few retained. Raise BM25_PERCENTILE (0.10 -> 0.25 widens the")
+    print("threshold and admits more items), or add another angle to ANGLES.")
     print("mean supported score  :", round(sum(supported_scores)/len(supported_scores), 2))
     print("mean candidate  score  :", round(sum(max_score(c["question"]) for c in candidates)/len(candidates), 2))
 

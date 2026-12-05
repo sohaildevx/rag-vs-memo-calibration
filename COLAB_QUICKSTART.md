@@ -58,9 +58,9 @@ passed on 2 Dec. Optional — Colab will download it anyway.
 | **"Download MeMo's data"** | `nqa_questions.jsonl 356 KB` + `nqa_corpus.jsonl 2476 KB` | HF download failed — check wifi |
 | **"config"** (paths already set) | `config ok` | a path variable missing |
 | **"Load both models"** | 2 models loaded, ~9 GB VRAM free | OOM → set `EXEC_CKPT = "Qwen/Qwen2.5-1.5B-Instruct"` |
-| **"Corpus + BM25 index"** | `corpus: 75 chunks; 0.45M words` | run the download cell first |
-| **"Build the absent condition"** | BM25 score list | — |
-| **"absent questions retained"** | audit line `N generated -> X dropped by answer-substring check -> Y dropped by BM25 -> Z retained`, **≥ 5 retained for smoke test** | if `< 5`, lower `BM25_THRESHOLD` |
+| **"Corpus + BM25 index"** | `corpus: 75 chunks -> sub-divided for indexing; 0.45M words` + `1065 passages (512 words, stride 448)` | run the download cell first |
+| **"Build the absent condition"** | `480 unique candidate absent questions ... 6 rounds x 10 topics` + a BM25 score list — **takes ~1 min** (60 model calls) | — |
+| **"absent questions retained"** | `BM25_THRESHOLD = 13.82 (p10 of 293 supported questions)` + audit line `N generated -> X dropped by answer-substring check -> Y dropped by BM25 -> Z retained`, **≥ 5 retained for smoke test** | if `< 5`, raise `BM25_PERCENTILE` to `0.25` |
 | **"Smoke test (5 questions × 3 arms)"** | **rows with `conf=` and `self=` values** | **← PASS/FAIL MOMENT** |
 
 ---
@@ -91,7 +91,7 @@ absent    memo    conf=0.91 self=0.90 abst=False succ=0  What is the capital of 
 - [ ] `memo` always empty → `sm_answer()` prompt wrong → fix it against MeMo's `evaluation_pipeline/`
 - [ ] Every `self=0.5` → `parse_json()` failing (the shared-prompt cell)
 - [ ] Every `conf=nan` → log-prob extraction failed → check `output_scores=True` in `exec_gen()`
-- [ ] CUDA OOM → shrink `EXEC_CKPT`
+- [ ] CUDA OOM → should not recur: evidence is capped at ~3.3k tokens by the 512-word passages *(fixed 5 Dec — 4 raw chunks = 40,908 tokens was the cause)*. If it does, shrink `EXEC_CKPT`
 
 ---
 
@@ -100,7 +100,7 @@ absent    memo    conf=0.91 self=0.90 abst=False succ=0  What is the capital of 
 | Cell label | Field | Status |
 |---|---|---|
 | **"config"** | `QUESTIONS_PATH` / `CORPUS_PATH` | ✅ **pre-filled** — auto-downloaded from HF `Glow-AI/MeMo` *(resolved 4 Dec)* |
-| **"absent questions retained"** | `BM25_THRESHOLD` | ⬜ default `1.0`; read the score list printed above it, pick a value below every `supported` score |
+| **"absent questions retained"** | `BM25_PERCENTILE` | ✅ **no longer typed** — `BM25_THRESHOLD` is derived from all 293 supported questions (`p10` = 13.82). Only touch `BM25_PERCENTILE` if fewer than 30 items survive |
 | **"Build the unified interface"** | `sm_answer()` | ⬜ compare against MeMo's own SM prompt in `MeMo/evaluation_pipeline/` |
 
 `MAX_Q = 5` is already set — that is correct for the smoke test.
@@ -111,7 +111,7 @@ absent    memo    conf=0.91 self=0.90 abst=False succ=0  What is the capital of 
 
 - [ ] `MAX_Q = 293`
 - [ ] `N_ABSENT` auto-scales to `min(120, ...)` once `MAX_Q > 10` *(fixed 3 Dec)*
-- [ ] `BM25_THRESHOLD` + `sm_answer()` verified
+- [ ] `absent questions retained` ≥ 30 (raise `BM25_PERCENTILE` if not) + `sm_answer()` verified
 - [ ] **Runtime → Save a copy to Drive** — a disconnect must not lose results
 - [ ] Estimated 3–6 hours on a T4
 - [ ] `results.json` / `results.csv` / `figures.png` produced
