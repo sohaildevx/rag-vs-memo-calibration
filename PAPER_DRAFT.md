@@ -5,7 +5,7 @@
 > Evaluating Retrieval-Augmented Generation and Model-Based Memory Reliability Under Evidence Uncertainty: A Controlled Comparative Study
 
 Section order in the final paper: 1 Introduction · 2 Related Work · 3 Methodology · 4 Results · 5 Discussion · 6 Limitations · 7 Conclusion · References.
-§1 Introduction is written **last** (after Results exist); §3 Methodology is written **after the 4 code fixes are applied**, so it describes the code that actually ran.
+§1 Introduction is written **last** (after Results exist); §3 Methodology ✅ **written 5 Dec**, after the code fixes were applied and the smoke test passed, so it describes the code that actually ran.
 
 ---
 
@@ -20,6 +20,54 @@ Work on supplying language models with knowledge beyond their parameters falls i
 **Calibration, uncertainty and abstention.** Guo et al. (2017) established that modern neural networks are systematically overconfident and that simple post-hoc rescaling fixes much of the gap, making calibration an expected evaluation axis rather than an optional one. For generative models, confidence can be read from token log-probabilities, from elicited self-report, or from distributional measures such as semantic entropy (Kuhn et al., 2023). A model that is calibrated can be asked to *abstain*: selective-prediction systems answer only where confidence is high and are scored by the risk–coverage trade-off (Xin et al., 2021; Varshney et al., 2022), and abstention has been proposed directly as a remedy for hallucination (Feng et al., 2024).
 
 **Gap.** These strands have largely been studied apart. Calibration and abstention work evaluates a single model — usually with no evidence or with retrieved evidence — but does not treat the *memory paradigm* as the independent variable. Memory-model work, including MeMo, reports accuracy-style outcomes: MeMo uses uncertainty as a protocol mechanism (an uncertain-answer streak tracker, and discarding uncertain memory responses) but does not report calibration or abstention as evaluated results. To our knowledge, no published work evaluates calibration and abstention for memory-as-a-model. This study compares a retrieval-based arm and a model-based-memory arm under a shared executive model, in conditions where supporting evidence is either present or retrieval-verified absent.
+
+---
+
+## 3. Methodology
+
+The experiment is a controlled comparison: three evidence arms crossed with two evidence conditions on a single dataset, with every protocol choice fixed before any result was observed.
+
+### 3.1 Models and implementation
+
+The executive model is Qwen2.5-3B-Instruct (3.09B parameters; Qwen Team, 2025). The memory model is MeMo's released NQA10 memory checkpoint (1.54B parameters; Quek et al., 2026), fine-tuned on the same corpus used throughout this study. Both run in float16 on a single NVIDIA Tesla T4 under the transformers library; bfloat16 is not supported on this hardware. All decoding is deterministic (sampling disabled), so re-sending an identical prompt returns an identical completion and every reported figure is exactly reproducible from the released notebook; one run per question and arm is therefore the run. The executive generates at most 384 new tokens per answer, the memory model at most 256. The memory model is queried through MeMo's single-turn evaluation path rather than the original structured multi-turn dialogue; this simplification and its consequences are disclosed in Section 6.
+
+### 3.2 Corpus and retrieval
+
+The corpus is MeMo's prepared NQA10 collection: 75 chunks of roughly 454,000 words cut from ten NarrativeQA documents (Kočiský et al., 2018) — the exact source material on which the memory checkpoint was trained. Using the checkpoint's own training corpus makes the evidence conditions symmetric: whatever is absent from this corpus is absent for both the retrieval arm (nothing to fetch) and the memory arm (nothing to have stored). For retrieval the corpus is sub-divided into 512-word passages with a 64-word stride — 1,065 passages — and indexed with BM25 (Robertson and Walker, 1994); the overlap ensures an answer straddling a boundary remains retrievable in one of the two passages covering it. Passage-level rather than chunk-level indexing also keeps evidence inside the context window: four whole chunks would occupy about 41,000 tokens against the model's 32,768-token limit, whereas four passages occupy roughly 3,000. The number of retrieved passages (*k* = 4) is fixed a priori and never tuned.
+
+### 3.3 Evidence conditions
+
+Every question is answered under one of two evidence conditions.
+
+**Supported.** The 293 NarrativeQA questions in MeMo's prepared evaluation set, whose gold answers are answerable from the corpus by construction.
+
+**Absent.** Constructed in three stages. First, the executive model generates candidate questions across ten factual topics spanning science, history, geography and arithmetic, each paired with its expected answer, over six prompting rounds; deterministic decoding returns the same list for a repeated prompt, so rounds are deduplicated by normalised question text, yielding 449 unique candidates. Second, a normalised substring search over the entire corpus discards any candidate whose expected answer occurs verbatim (62 items), since such an item would not in fact be evidence-absent. Third, a candidate is retained only if its top BM25 score falls below the 25th percentile of the top scores obtained by the 293 supported questions on the same index — 16.66 — a *derived* threshold rather than a fixed one, because on a corpus of this size generic word overlap (*what*, *is*, *the*, *of*) gives every English question a non-trivial score; a hard-coded floor of 1.0 retains nothing. This stage discards 294 items and retains 93, reported by the notebook's audit line as 449 → 62 → 294 → 93. Absent items carry no gold label: correctness there means *abstained*, not *matched*. Because the substring check searches the same corpus the memory checkpoint was trained on, the condition applies symmetrically to the retrieval and memory arms, and the construction supports the claim **retrieval-verified absence, not confirmed absence**.
+
+### 3.4 Experimental arms
+
+All three arms share a single answer prompt: a system line requiring care, the question, an evidence block, and rules to use only the supplied evidence and to abstain when it does not contain the answer. The prompt requests a JSON object holding the final answer, an abstention flag, and a confidence value. The arms differ only in what fills the evidence block.
+
+- **closed** receives no evidence (the prompt states *no evidence provided*) and therefore answers from parametric knowledge alone, measuring the abstention prior and isolating any pretraining exposure to NarrativeQA.
+- **rag** receives the four BM25 passages concatenated in rank order.
+- **memo** first asks the executive to decompose the question into up to four self-contained sub-questions, puts each to the memory model — which answers from memory alone or replies "I don't know" — and concatenates the sub-question/answer pairs as evidence. "I don't know" replies are *kept* in the evidence rather than discarded: they are that paradigm's own uncertainty signal, and dropping them would silently deprive the memory arm of evidence. Their count is recorded on every run so the rate is reportable.
+
+The three arms thus differ only in the provenance of the evidence block: none, a retriever, or a trained memory model.
+
+### 3.5 Confidence measurement
+
+Two confidence sources are recorded per run, deliberately different in kind. The **primary** source is the length-normalised token log-probability of the generated answer,
+
+conf = exp( mean over tokens *t* of log p(*t* | prompt, tokens before *t*) ),
+
+obtained from the generation scores — a model-independent measure of how probable the emitted tokens were, comparable across answers of different lengths. The **secondary** source is the self-reported confidence the model writes in the JSON `confidence` field, elicited within the same answer prompt; this field is absent from the original MeMo protocol and was added here because calibration cannot be measured without it. If log-probability extraction fails, the primary score is recorded as missing rather than imputed, and per-arm coverage is reported; the self-report field is parsed tolerantly, and non-numeric values are excluded from self-report metrics rather than coerced.
+
+### 3.6 Metrics
+
+Answer quality on the supported condition is scored with exact match and token-level F1 under SQuAD-style normalisation (lowercase, punctuation and article removal; exact match additionally accepts a gold answer contained in the prediction). Scoring is deterministic — no LLM judge is used, in contrast to the original work's DeepEval evaluation, because judge APIs fall outside this study's free-tier compute budget.
+
+Calibration is measured with expected calibration error (ECE) over ten equal-width bins and the Brier score, each reported with a 95% bootstrap confidence interval (1,000 resamples, fixed seed), because ECE is noisy at a few hundred items. Correctness is defined per condition — on *supported* the answer matches the gold, on *absent* the model abstained — which lets a single calibration curve span both conditions. The absent condition is additionally reported as abstention accuracy and its complement, the hallucination rate (the fraction of absent questions answered rather than declined). Selective-prediction quality is summarised by the area under the risk–coverage curve (AURC; Xin et al., 2021), where lower is better. Both confidence sources are evaluated through all of these metrics.
+
+The full experiment comprises 386 questions (293 supported, 93 absent) × 3 arms = 1,158 evaluations, each yielding an answer, an abstention flag, both confidence scores, and an evidence-token count.
 
 ---
 
@@ -45,5 +93,11 @@ Format note: author–year in text for auditability; convert to the venue's numb
 16. Wu, Y., Rabe, M. N., Hutchins, D., and Szegedy, C. (2022). Memorizing transformers. In *Proc. ICLR*.
 17. Xin, J., Tang, R., Yu, Y., and Lin, J. (2021). The art of abstention: Selective prediction and error regularization for natural language processing. In *Proc. ACL-IJCNLP*, pages 1040–1051.
 18. Xu, R., Qi, Z., Guo, Z., Wang, C., Wang, H., Zhang, Y., and Xu, W. (2024). Knowledge conflicts for LLMs: A survey. arXiv:2403.08319.
+19. Kočiský, T., Schwarz, J., Blunsom, P., Dyer, C., Hermann, K. M., Melis, G., and Grefenstette, E. (2018). The NarrativeQA reading comprehension challenge. *Transactions of the Association for Computational Linguistics*, 6:317–328. DOI: 10.1162/tacl_a_00023.
+20. Qwen Team (2025). Qwen2.5 technical report. arXiv:2412.15115.
+21. Cao, J., Wang, J., Wei, R., Guo, Q., Chen, K., Zhou, B., and Lin, Z. (2025). Memory decoder: A pretrained, plug-and-play memory for large language models. arXiv:2508.09874.
+22. Eyuboglu, S., Ehrlich, R., Arora, S., Guha, N., Zinsley, D., Liu, E., Tennien, W., Rudra, A., Zou, J., Mirhoseini, A., and Ré, C. (2025). Cartridges: Lightweight and general-purpose long context representations via self-study. arXiv:2506.06266.
 
 **Verification log (4 Dec):** items 2, 9, 12 checked against publisher/arXiv records by search; items 1, 3, 4, 5, 7, 8, 10, 11, 14, 16, 18 extracted verbatim from the MeMo paper's own bibliography; item 6 checked against PMLR; item 13 read from the paper's title block (authors confirmed); items 15, 17 checked against ACL Anthology PDFs. **Nothing in this section is cited from memory.**
+
+**Verification log (5 Dec, added for §3):** item 19 (NarrativeQA) checked against the ACL Anthology record (Q18-1023) and the TACL DOI 10.1162/tacl_a_00023 — pages 317–328, all seven authors confirmed; item 20 (Qwen2.5) checked against arXiv:2412.15115 (submitted 19 Dec 2024, v2 3 Jan 2025, Qwen Team). Items 21–22 (cited in Related Work but missing from the list) checked **two independent ways**: arXiv records for 2508.09874 (v2 23 Oct 2025; NeurIPS 2025 poster confirmed on neurips.cc) and 2506.06266 (Jun 2025, eleven authors confirmed), then cross-checked against entries [57]/[66] and [65] in the extracted MeMo bibliography — identical. **Nothing cited from memory.**
