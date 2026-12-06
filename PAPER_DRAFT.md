@@ -5,7 +5,19 @@
 > Evaluating Retrieval-Augmented Generation and Model-Based Memory Reliability Under Evidence Uncertainty: A Controlled Comparative Study
 
 Section order in the final paper: 1 Introduction · 2 Related Work · 3 Methodology · 4 Results · 5 Discussion · 6 Limitations · 7 Conclusion · References.
-§1 Introduction is written **last** (after Results exist); §3 Methodology ✅ **written 5 Dec**, after the code fixes were applied and the smoke test passed, so it describes the code that actually ran.
+§1 Introduction is written **last** (after Results exist) ✅ **written 6 Dec**, after §4–§6; §3 Methodology ✅ **written 5 Dec**, after the code fixes were applied and the smoke test passed, so it describes the code that actually ran.
+
+---
+
+## 1. Introduction
+
+Language models acquire factual knowledge in two ways at deployment time: they retrieve it from an external index, or they carry it in parameters trained on a corpus. Retrieval-augmented generation (RAG) keeps evidence outside the weights, so what the model has and has not seen remains visible at inference time; memory-as-a-model architectures compress the corpus into a dedicated memory model that an executive model queries without any index (Quek et al., 2026). Both families are reported to improve factual reliability, but they fail differently. Retrieval exposes missing evidence — the passages simply are not there — while a memory model discards source and provenance with the compression itself (Xu et al., 2024) and cannot distinguish what it stored from what it never held. When the evidence a system needs is uncertain or absent, which paradigm notices?
+
+That question is an evaluation question about calibration and abstention, and the two literatures answer it unevenly. Calibration and selective-prediction work (Guo et al., 2017; Xin et al., 2021; Varshney et al., 2022) equips retrieval-based and closed-book systems with confidence estimates on which to decline answers, but does not treat the memory paradigm as the independent variable. Memory-model work, for its part, evaluates accuracy rather than trustworthiness: MeMo runs its protocol on uncertain responses yet never scores the calibration of the answers those responses produce. To our knowledge, the calibration and abstention behaviour of memory-as-a-model systems has not been evaluated, so the reliability cost of compressing evidence into parameters remains unmeasured against the alternative.
+
+This study measures it directly. A controlled comparison crosses three evidence arms — BM25 retrieval, the released MeMo NQA10 memory checkpoint, and a closed-book control — with two evidence conditions, supported and retrieval-verified absent, on NarrativeQA (Kočiský et al., 2018). The executive model, final synthesis prompt, and decoding parameters are held fixed so that the evidence paradigm is the sole independent variable; all decoding is deterministic, and every reported figure is reproducible from the released notebook. Reliability is scored by exact match and token F1 for answer quality and by expected calibration error, Brier score, abstention accuracy, and risk–coverage for trustworthiness, with confidence estimated from token log-probabilities (primary) and elicited self-report (secondary).
+
+The hypothesis — that retrieval permits better-calibrated abstention while model-based memory stays overconfident when evidence is absent — is supported. On the 93 absent questions the memory arm answered anyway on 54.8% of them at mean confidence 0.964 (ECE 0.512), against 9.7% (ECE 0.059) for retrieval and 4.3% (ECE 0.015) for closed-book. The contributions are threefold: (i) a calibration-focused evaluation of memory-as-a-model, of the kind not reported in the original formulation; (ii) a controlled design isolating the evidence paradigm with a shared executive, shared corpus, and shared scoring; and (iii) an empirical demonstration, with released code and data, that compression into parameters removes the signal on which abstention depends. Section 2 situates this study against related work, Section 3 the design, Section 4 the results, Section 5 their interpretation, Section 6 the boundaries of the claims, and Section 7 concludes.
 
 ---
 
@@ -150,6 +162,16 @@ This study has several limitations, which bound how far the findings generalise.
 **Unexplored conditions.** Conflicting evidence is not tested: injecting a conflict into a memory model without also reflecting it in the memory's training distribution would bias the comparison, and the condition is left for future work.
 
 Findings should therefore be read as evidence about this specific setup — not about retrieval or memory models in general.
+
+---
+
+## 7. Conclusion
+
+This study asked which of two evidence paradigms — retrieval at inference time, or evidence compressed into a memory model — notices when the evidence it needs is absent. A controlled comparison on NarrativeQA held the executive model, corpus, final prompt, and decoding fixed while varying only the evidence arm, and scored 1,158 evaluations across supported and retrieval-verified absent conditions with two independent confidence sources.
+
+The answer was one-sided. When evidence was absent, the retrieval arm declined 90.3% of questions and the closed-book control 95.7%, both almost perfectly calibrated in doing so (ECE 0.059 and 0.015); the memory arm answered anyway on 54.8% of absent questions at mean confidence 0.964, with ECE 0.512 and confidence intervals that do not overlap with the retrieval arm's on any calibration measure. Compression into parameters discards not only provenance but the model's own sense of where its knowledge ends: the memory model's uncertainty signal surfaced in only 9.3% of its evaluations, leaving abstention little to fire on.
+
+The practical implication is narrow and, within this setup, firm: a memory-as-a-model system deployed without an external abstention gate should be assumed overconfident until calibration is measured, not inferred from accuracy. The scope boundaries — one dataset, one checkpoint, a single-turn protocol, strict automatic scoring, float16 — are those of Section 6, and the findings are evidence about this configuration rather than about the two paradigms in general. Extending the comparison to MeMo's full multi-turn protocol, dense retrieval, and conflicting-evidence conditions remains open, as does replication once memory checkpoints for further corpora become available.
 
 ---
 
