@@ -113,6 +113,32 @@ Evidence volume differs by design and is reported for transparency: `rag` consum
 
 *Figure 1 — to be embedded from `figures.png`: (a) reliability diagram pooled across conditions (ECE: closed 0.738, rag 0.682, memo 0.782); (b) hallucination rate on absent questions (4.3% / 9.7% / 54.8%); (c) token log-probability confidence by arm and condition.*
 
+## 5. Discussion
+
+The hypothesis that motivates the study — retrieval permits better-calibrated abstention, while model-based memory stays overconfident when evidence is absent — is supported: on absent questions the memory arm answered 54.8% of the time at mean confidence 0.964 (ECE 0.512), against 9.7% and 0.059 for the retrieval arm. This section accounts for the mechanism, reads the secondary findings, and marks the boundary of what the numbers support.
+
+### 5.1 Compression removes the signal that absence is visible
+
+The asymmetry is structural. Retrieval keeps the evidence state observable at inference time: the executive reads the retrieved block, and when nothing on point is there, the abstention rule has something concrete to fire on — which is why both retrieval-side arms decline over 90% of absent questions and are almost perfectly calibrated doing so (ECE 0.015 and 0.059). Model-based memory removes that checkpoint. Evidence is compressed into parameters (Quek et al., 2026) and provenance is discarded with it (Xu et al., 2024), so the executive cannot distinguish "the memory knows this" from "the memory never held it". The paradigm's one channel for that distinction is the memory model's own refusal, and in this configuration it carried little signal: 51 "I don't know" replies across 386 memory evaluations, appearing in just 9.3% of them. Mechanisms that key off uncertain memory responses — which MeMo's protocol includes — therefore had little to act on. The finding is consistent with the gap identified in Section 2: MeMo uses uncertainty to operate its protocol but reports accuracy, not calibration, as an evaluated outcome; under the single-turn protocol used here, the released checkpoint's own uncertainty signal rarely surfaced at all.
+
+### 5.2 What the evidence each arm actually received says
+
+A post-hoc normalised substring check asked a simple question: how often was the verbatim gold answer in the evidence each arm was given? For `rag`, the top-4 BM25 passages contained it in 4 of 293 supported questions (1.4%); for `memo`, the memory replies contained it in 24 of 293 (8.2%). Two readings follow. First, the retrieval arm's 46.8% abstention on answerable questions is evidence-driven rather than timid — the retriever almost never puts the gold in front of the model, a conservative estimate since a passage can support an answer without containing its exact string. Second, the memory arm's higher EM (0.096 versus 0.055) is mostly a story about access, not recall: when the gold *was* in its replies, the executive converted it into a correct answer 73.9% of the time (17 of 23 answered); when it was not, it answered anyway 210 times and matched the gold 5.2% of the time — that is, from parametric knowledge, with the misses strict scoring predicts. Both arms exploit evidence well when it arrives; the paradigms differ in how often it arrives.
+
+### 5.3 The supported condition diagnoses the metric, not the paradigms
+
+Under exact match and token F1 every arm looks overconfident on supported questions (ECE 0.867–0.968): no model can introspect whether its answer will match a long, paraphrase-prone gold string, so confidence stays near the ceiling while scored success sits near zero. The absent condition avoids this — correctness there is a decision (decline), not a string — which is why it, and not the supported condition, separates the arms. That asymmetry is the evaluation gap Section 2 identifies: reliability has to be measured through abstention and calibration directly, not inferred from accuracy.
+
+### 5.4 The second confidence source justified its inclusion by failing
+
+Self-report was near-saturated on every emitted answer (mean 1.00 across the 284 answered memory rows) and collapsed to near-zero on abstentions by construction. Had it been the only source, the absent-condition ranking would have inverted: `closed`, the best abstainer, would appear the *most* miscalibrated (self-report ECE 0.989) simply because correct declines carry zero reported confidence, while `memo`'s confident hallucinations would look only moderately off. The log-probability source ranks the arms correctly, which is why the calibration claims rest on it — and why recording both sources, rather than whichever is convenient, is itself a methodological result of this study.
+
+### 5.5 Implications, boundaries, and future work
+
+For deployment, the practical reading is direct: a memory-as-a-model system without an external abstention gate will hallucinate at rates retrieval-based systems avoid — 54.8% versus 9.7% here — because nothing in the compressed representation marks its own gaps. Calibration for such systems must be measured, not assumed.
+
+The boundaries are those disclosed in Section 6: one dataset, one checkpoint, a single-turn protocol, small models, one retriever, float16. The most valuable extensions stress each in turn — MeMo's full multi-turn protocol, which may surface its uncertainty signal more often than the 9.3% observed here; a dense retriever, since absence is currently BM25-relative; a conflicting-evidence condition, which cannot be injected into a memory model without biasing the comparison and is left open; and confidence sources beyond scalar log-probability, such as semantic entropy (Kuhn et al., 2023).
+
 ---
 
 ## References (used so far — grows with the draft)
