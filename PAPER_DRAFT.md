@@ -139,6 +139,18 @@ For deployment, the practical reading is direct: a memory-as-a-model system with
 
 The boundaries are those disclosed in Section 6: one dataset, one checkpoint, a single-turn protocol, small models, one retriever, float16. The most valuable extensions stress each in turn — MeMo's full multi-turn protocol, which may surface its uncertainty signal more often than the 9.3% observed here; a dense retriever, since absence is currently BM25-relative; a conflicting-evidence condition, which cannot be injected into a memory model without biasing the comparison and is left open; and confidence sources beyond scalar log-probability, such as semantic entropy (Kuhn et al., 2023).
 
+## 6. Limitations
+
+This study has several limitations, which bound how far the findings generalise.
+
+**Scope.** The experiment uses one dataset (NarrativeQA), one memory checkpoint (the released NQA10 training run), and one executive model; memory checkpoints are trained per corpus and no others were available for this setting, so replication across corpora or memory architectures was not possible. The absent questions are generated rather than human-authored: they are short factual items across ten topical areas, stylistically unlike NarrativeQA's narrative questions, and they were produced by the same executive model family that later answers them. Both absence checks are lexical — a verbatim substring test against the corpus, and a BM25 threshold derived as the 25th percentile of the supported distribution — so semantically related but paraphrased evidence could survive; the condition is therefore **retrieval-verified absence, not confirmed absence**. Retrieval itself is BM25 only; a dense retriever would surface different passages and would re-derive the absent set with it.
+
+**Protocol deviations from the original work.** Four deviations are disclosed. (i) A simplified single-turn query protocol replaces MeMo's structured multi-turn dialogue, which may disadvantage the memory model by removing opportunities to refine queries and to surface its uncertainty signal. (ii) Answer quality is scored with exact match and token-level F1 rather than the DeepEval LLM-judge evaluation of the original work, because judge APIs fall outside this study's free-tier compute budget; the metric is strict — it awards nothing for near-misses — which depresses absolute scores for every arm (Section 4.2). (iii) The answer prompt carries an added `confidence` field, required to elicit self-reported confidence but absent from the original protocol, and capable in principle of altering the model's behaviour. (iv) All inference runs in float16 rather than bfloat16 — the Tesla T4 does not support bfloat16 — with a single deterministic run per condition, so the accuracy figures are not directly comparable to those reported by Quek et al. (2026), whose executive and memory models are also far larger (32B and 14B, against 3B and 1.5B here).
+
+**Unexplored conditions.** Conflicting evidence is not tested: injecting a conflict into a memory model without also reflecting it in the memory's training distribution would bias the comparison, and the condition is left for future work.
+
+Findings should therefore be read as evidence about this specific setup — not about retrieval or memory models in general.
+
 ---
 
 ## References (used so far — grows with the draft)
