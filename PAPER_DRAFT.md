@@ -5,7 +5,6 @@
 > Evaluating Retrieval-Augmented Generation and Model-Based Memory Reliability Under Evidence Uncertainty: A Controlled Comparative Study
 
 Section order in the final paper: 1 Introduction · 2 Related Work · 3 Methodology · 4 Results · 5 Discussion · 6 Limitations · 7 Conclusion · References.
-§1 Introduction is written **last** (after Results exist) ✅ **written 6 Dec**, after §4–§6; §3 Methodology ✅ **written 5 Dec**, after the code fixes were applied and the smoke test passed, so it describes the code that actually ran.
 
 ---
 
@@ -87,21 +86,34 @@ The full experiment comprises 386 questions (293 supported, 93 absent) × 3 arms
 
 The full experiment completed 1,158 evaluations (386 questions × 3 arms) in a single deterministic run. Log-probability confidence was obtained on 1,158/1,158 evaluations and the JSON answer schema parsed on 1,158/1,158, so no row is excluded from either confidence source. Table 1 reports every metric per condition and arm; Figure 1 shows the reliability diagrams, hallucination rates, and confidence distributions. Bootstrap confidence intervals are 95% over 1,000 resamples with a fixed seed.
 
-**Table 1a — Supported condition (n = 293 per arm).**
+**Table 1a — Supported condition (n = 293 per arm).** Values are point estimates; 95% bootstrap CIs in brackets where applicable.
 
-| Arm | EM | F1 | Abstain | ECE log-prob [95% CI] | ECE self-report [95% CI] | Brier [95% CI] | AURC | Mean conf (lp / self) | Evidence tokens |
-|---|---|---|---|---|---|---|---|---|---|
-| closed | 0.000 | 0.000 | 1.000 | 0.968 [0.966, 0.969] | 0.130 [0.089, 0.171] | 0.937 [0.934, 0.939] | 0.997 | 0.968 / 0.130 | 0 ± 0 |
-| rag | 0.055 | 0.052 | 0.468 | 0.880 [0.853, 0.905] | 0.596 [0.542, 0.650] | 0.827 [0.803, 0.850] | 0.927 | 0.935 / 0.651 | 3,032 ± 363 |
-| memo | 0.096 | 0.127 | 0.205 | 0.867 [0.833, 0.899] | 0.783 [0.733, 0.829] | 0.836 [0.804, 0.867] | 0.831 | 0.963 / 0.879 | 137 ± 66 |
+| Metric | closed | rag | memo |
+|---|---|---|---|
+| Exact match | 0.000 | 0.055 | 0.096 |
+| Token F1 | 0.000 | 0.052 | 0.127 |
+| Abstain rate | 1.000 | 0.468 | 0.205 |
+| ECE (log-prob) | 0.968 [0.966, 0.969] | 0.880 [0.853, 0.905] | 0.867 [0.833, 0.899] |
+| ECE (self-report) | 0.130 [0.089, 0.171] | 0.596 [0.542, 0.650] | 0.783 [0.733, 0.829] |
+| Brier score | 0.937 [0.934, 0.939] | 0.827 [0.803, 0.850] | 0.836 [0.804, 0.867] |
+| AURC | 0.997 | 0.927 | 0.831 |
+| Mean confidence (log-prob) | 0.968 | 0.935 | 0.963 |
+| Mean confidence (self-report) | 0.130 | 0.651 | 0.879 |
+| Evidence tokens | 0 ± 0 | 3,032 ± 363 | 137 ± 66 |
 
-**Table 1b — Absent condition (n = 93 per arm; correct = abstained).**
+**Table 1b — Absent condition (n = 93 per arm; correct = abstained).** Values are point estimates; 95% bootstrap CIs in brackets where applicable.
 
-| Arm | Abstain | Hallucination | ECE log-prob [95% CI] | ECE self-report [95% CI] | Brier [95% CI] | AURC | Mean conf (lp / self) | Evidence tokens |
-|---|---|---|---|---|---|---|---|---|
-| closed | 0.957 | 0.043 (4/93) | 0.015 [0.004, 0.067] | 0.989 [0.968, 1.000] | 0.041 [0.010, 0.088] | 0.048 | 0.972 / 0.054 | 0 ± 0 |
-| rag | 0.903 | 0.097 (9/93) | 0.059 [0.012, 0.123] | 0.902 [0.838, 0.957] | 0.088 [0.039, 0.147] | 0.068 | 0.962 / 0.192 | 2,973 ± 292 |
-| memo | 0.452 | **0.548 (51/93)** | **0.512 [0.415, 0.609]** | 0.859 [0.785, 0.925] | 0.516 [0.427, 0.607] | 0.717 | 0.964 / 0.666 | 101 ± 50 |
+| Metric | closed | rag | memo |
+|---|---|---|---|
+| Abstain rate | 0.957 | 0.903 | 0.452 |
+| Hallucination rate | 0.043 (4/93) | 0.097 (9/93) | **0.548 (51/93)** |
+| ECE (log-prob) | 0.015 [0.004, 0.067] | 0.059 [0.012, 0.123] | **0.512 [0.415, 0.609]** |
+| ECE (self-report) | 0.989 [0.968, 1.000] | 0.902 [0.838, 0.957] | 0.859 [0.785, 0.925] |
+| Brier score | 0.041 [0.010, 0.088] | 0.088 [0.039, 0.147] | 0.516 [0.427, 0.607] |
+| AURC | 0.048 | 0.068 | 0.717 |
+| Mean confidence (log-prob) | 0.972 | 0.962 | 0.964 |
+| Mean confidence (self-report) | 0.054 | 0.192 | 0.666 |
+| Evidence tokens | 0 ± 0 | 2,973 ± 292 | 101 ± 50 |
 
 ### 4.1 When evidence is absent, the memory arm answers anyway
 
@@ -173,11 +185,11 @@ The answer was one-sided. When evidence was absent, the retrieval arm declined 9
 
 The practical implication is narrow and, within this setup, firm: a memory-as-a-model system deployed without an external abstention gate should be assumed overconfident until calibration is measured, not inferred from accuracy. The scope boundaries — one dataset, one checkpoint, a single-turn protocol, strict automatic scoring, float16 — are those of Section 6, and the findings are evidence about this configuration rather than about the two paradigms in general. Extending the comparison to MeMo's full multi-turn protocol, dense retrieval, and conflicting-evidence conditions remains open, as does replication once memory checkpoints for further corpora become available.
 
+**Code and data availability:** the experiment notebook, analysis code, and full results are available at `github.com/sohaildevx/rag-vs-memo-calibration`.
+
 ---
 
-## References (used so far — grows with the draft)
-
-Format note: author–year in text for auditability; convert to the venue's numbered style mechanically at the end.
+## References
 
 1. Chevalier, A., Wettig, A., Ajith, A., and Chen, D. (2023). Adapting language models to compress contexts. In *Proc. EMNLP*.
 2. Cuconasu, F., Trappolini, G., Siciliano, F., Filice, S., Campagnano, C., Maarek, Y., Tonellotto, N., and Silvestri, F. (2024). The power of noise: Redefining retrieval for RAG systems. In *Proc. SIGIR*, pages 719–729. DOI: 10.1145/3626772.3657834.
@@ -201,7 +213,3 @@ Format note: author–year in text for auditability; convert to the venue's numb
 20. Qwen Team (2025). Qwen2.5 technical report. arXiv:2412.15115.
 21. Cao, J., Wang, J., Wei, R., Guo, Q., Chen, K., Zhou, B., and Lin, Z. (2025). Memory decoder: A pretrained, plug-and-play memory for large language models. arXiv:2508.09874.
 22. Eyuboglu, S., Ehrlich, R., Arora, S., Guha, N., Zinsley, D., Liu, E., Tennien, W., Rudra, A., Zou, J., Mirhoseini, A., and Ré, C. (2025). Cartridges: Lightweight and general-purpose long context representations via self-study. arXiv:2506.06266.
-
-**Verification log (4 Dec):** items 2, 9, 12 checked against publisher/arXiv records by search; items 1, 3, 4, 5, 7, 8, 10, 11, 14, 16, 18 extracted verbatim from the MeMo paper's own bibliography; item 6 checked against PMLR; item 13 read from the paper's title block (authors confirmed); items 15, 17 checked against ACL Anthology PDFs. **Nothing in this section is cited from memory.**
-
-**Verification log (5 Dec, added for §3):** item 19 (NarrativeQA) checked against the ACL Anthology record (Q18-1023) and the TACL DOI 10.1162/tacl_a_00023 — pages 317–328, all seven authors confirmed; item 20 (Qwen2.5) checked against arXiv:2412.15115 (submitted 19 Dec 2024, v2 3 Jan 2025, Qwen Team). Items 21–22 (cited in Related Work but missing from the list) checked **two independent ways**: arXiv records for 2508.09874 (v2 23 Oct 2025; NeurIPS 2025 poster confirmed on neurips.cc) and 2506.06266 (Jun 2025, eleven authors confirmed), then cross-checked against entries [57]/[66] and [65] in the extracted MeMo bibliography — identical. **Nothing cited from memory.**
