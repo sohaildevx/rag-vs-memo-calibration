@@ -14,8 +14,6 @@ md(r'''
 # To Retrieve or to Remember
 ### Evaluating the Reliability of Retrieval-Based and Model-Based Memory Under Evidence Uncertainty
 
-**Deadlines:** abstract 6 Dec 2026 · full paper 13 Dec 2026 · conference 15–16 Dec 2026
-
 ---
 
 ## What this notebook does
@@ -48,7 +46,7 @@ resamples), because ECE is noisy at n≈293.
 
 ---
 
-## Design decision (say this in the paper)
+## Design decision
 
 The executive model, the **final synthesis prompt**, temperature, and decoding parameters are
 identical across all arms. The *only* thing that changes is what goes into the `evidence`
@@ -65,11 +63,11 @@ reasoning model or the prompt.
 
 > MeMo's multi-turn decomposition step is used **only** to collect evidence, which is an
 > inherent part of that paradigm (you must *ask* a memory differently than you *retrieve*
-> a document). Disclose this in the limitations section.
+> a document).
 
 ---
 
-## ⚠️ Known deviations from the original MeMo paper — you MUST disclose these
+## Known deviations from the original MeMo protocol
 
 1. **Single-turn protocol**, not their full structured multi-turn. Justification: their
    structured protocol makes up to ~15 executive calls per question, which both blows the
@@ -81,16 +79,16 @@ reasoning model or the prompt.
    original. Applied identically to every arm.
 4. **float16, not bfloat16** — T4 is a Turing card and has no bf16 support.
 
-Put all four in the Limitations section. Check `evaluation_pipeline/` in the MeMo repo for
+Check `evaluation_pipeline/` in the MeMo repo for
 the exact MEMORY-model prompt and adapt `sm_answer()` in the cell that defines it if it
-differs from ours.
+differs from the version used here.
 ''')
 
 # ────────────────────────────────────────────────────────────── CODE 1
 code(r'''
 # ── Environment ─────────────────────────────────────────────────────────
 # MUST be set before the first CUDA allocation. Reduces allocator fragmentation;
-# on 5 Dec the OOM showed 1.62 GB "reserved but unallocated" alongside the real cause.
+# a prior OOM showed 1.62 GB "reserved but unallocated" alongside the real cause.
 import os as _os
 _os.environ.setdefault("PYTORCH_CUDA_ALLOC_CONF", "expandable_segments:True")
 
@@ -117,11 +115,11 @@ print(torch.cuda.get_device_name(0) if torch.cuda.is_available() else "")
 md(r'''
 ## Step 1 — Download MeMo's data + clone the code
 
-The trained MEMORY checkpoints are public on HuggingFace. We use
-`QWEN2.5-1.5b_instruct-NQA10` because it matches the Qwen executive family (no tokenizer
+The trained MEMORY checkpoints are public on HuggingFace. The checkpoint
+`QWEN2.5-1.5b_instruct-NQA10` is used because it matches the Qwen executive family (no tokenizer
 surprises) and fits comfortably on a 16 GB T4 alongside the executive.
 
-> **Verified 4 Dec.** The MeMo GitHub repo contains **no data files at all** — only
+> The MeMo GitHub repo contains **no data files at all** — only
 > scripts. Their prepared NarrativeQA eval set is on HuggingFace as
 > `Glow-AI/MeMo`, and the next cell downloads both files directly:
 >
@@ -137,7 +135,7 @@ surprises) and fits comfortably on a 16 GB T4 alongside the executive.
 code(r'''
 import os, json, glob, urllib.request
 
-# NOTE (verified 4 Dec): the MeMo GitHub repo ships NO data files - only scripts.
+# NOTE: the MeMo GitHub repo ships NO data files - only scripts.
 # Their prepared NarrativeQA eval set lives in the HuggingFace dataset Glow-AI/MeMo.
 #   293 questions  = MeMo's reported NQA benchmark size
 #   75 chunks / 10 source docs = the "10" in the NQA10 checkpoint name
@@ -170,7 +168,7 @@ CORPUS_PATH    = "nqa_corpus.jsonl"      # 75 chunks from 10 documents
 MEMORY_CKPT    = "Glow-AI/QWEN2.5-1.5b_instruct-NQA10_step1-5_batchsize512_best_epoch"
 EXEC_CKPT      = "Qwen/Qwen2.5-3B-Instruct"
 
-# Experiment scale. Smoke test passed 5 Dec (30/30 runs, no OOM) -> FULL RUN.
+# Experiment scale. Smoke test passed (30/30 runs, no OOM) -> FULL RUN.
 MAX_Q          = 293
 
 # BM25 top-k: fixed a priori at 4, never tuned, applied identically to every arm
@@ -179,7 +177,7 @@ RETRIEVE_K     = 4
 
 # Passage size for the retrieval index. MeMo's prepared corpus ships ~6,400-word
 # chunks: retrieving 4 of them = ~40,900 tokens, which is past Qwen2.5's 32,768-token
-# window and OOMs a T4 (hit on 5 Dec). Both values fixed a priori, never tuned.
+# window and OOMs a T4. Both values fixed a priori, never tuned.
 PASSAGE_WORDS  = 512      # words per passage
 PASSAGE_STRIDE = 448      # 64-word overlap, so an answer straddling a boundary survives
 
@@ -395,7 +393,7 @@ def collect_evidence(arm, question):
         subs = decompose(question)
         if not subs:
             return ""
-        # DECISION (4 Dec 2026): "I don't know" replies from the memory model are KEPT
+        # DECISION: "I don't know" replies from the memory model are KEPT
         # in the evidence, not discarded. They are that paradigm's own uncertainty signal;
         # dropping them would silently hand the memo arm less evidence and confound the
         # comparison. run_item() counts them (field: memo_idk) so they can be reported.
@@ -415,7 +413,7 @@ from 10 NarrativeQA documents — the same source material its MEMORY checkpoint
 on, so the retrieval arm and the memory arm read from identical text.
 
 The shipped chunks average **6,400 words each**. Retrieving four of them is ~33 k tokens:
-past Qwen2.5's 32,768-token window and enough KV cache to OOM a T4 (hit on 5 Dec). The
+past Qwen2.5's 32,768-token window and enough KV cache to OOM a T4. The
 index is therefore built over **512-word passages** (64-word stride) instead;
 `RETRIEVE_K = 4` is unchanged and now pulls ~2,600 tokens — the same order of magnitude
 as the memo arm's sub-Q/A evidence, which also shrinks the context-length confound.
@@ -524,21 +522,21 @@ SUPPORTED[0]
 md(r'''
 ## Step 5 — Build the `absent` condition (evidence-unsupported questions)
 
-**This is the condition that makes the paper.** Three-stage construction so the claim
+**Three-stage construction** so the question
 "is evidence absent?" is *measured*, never assumed:
 
 1. **Generate** candidate questions a film-screenplay corpus could not answer (science,
    history, current affairs, arithmetic) — each with its expected answer. Several rounds
    with different angles, because decoding is deterministic and one prompt returns the
    same list every time.
-2. **Answer-substring check** (the review's "second check"): if the expected answer
+2. **Answer-substring check**: if the expected answer
    literally appears anywhere in the corpus, evidence exists → drop the question. Independent
    of BM25, costs nothing.
 3. **Verify by retrieval**: keep only questions whose top BM25 score falls below the
    **25th percentile of genuine `supported` questions** — i.e. the retriever ranks them as
    unrelated to the corpus.
 
-Stage 3's threshold is *derived*, never typed. Measured 5 Dec: a hardcoded `1.0` retains
+Stage 3's threshold is *derived*, never typed. A hardcoded `1.0` retains
 **nothing**, because on a 454k-word corpus every English question matches some generic
 word (`what/is/the/of`) — absent probes scored 10–25 while supported questions start at
 9.9. Calibration runs over **all 293 questions** (BM25 needs no model call), so
@@ -546,7 +544,7 @@ word (`what/is/the/of`) — absent probes scored 10–25 while supported questio
 choice is visible rather than guessed; `p10` retained only 40 of 449 candidates and would
 starve the absent condition.
 
-All three counts are printed, so the paper can report the audit as
+All three counts are printed in one audit line:
 *"N generated → X dropped by substring check → Y dropped by BM25 threshold → Z retained."*
 
 > **Note:** absent items have no gold label by construction (`gold: None`) — correctness
@@ -605,7 +603,7 @@ Return ONLY JSON: {{"items": [{{"question": "...", "answer": "..."}}]}}"""
     return cand
 
 # ── generate: several rounds, deduplicated ──────────────────────────────────
-# Stage 3 retains only ~20% of candidates (measured 5 Dec), so a single round of 80
+# Stage 3 retains only ~20% of candidates (measured), so a single round of 80
 # would leave the smoke test short of its 5-item minimum. Each round is 10 model
 # calls; the whole loop is ~1 minute on a T4.
 candidates, seen = [], set()
@@ -617,7 +615,7 @@ for i, angle in enumerate(ANGLES, 1):
             seen.add(key)
             candidates.append(c)
     # progress is essential: this loop is 60 model calls and otherwise silent,
-    # which looks exactly like a hang (12-min stall reported 5 Dec).
+    # which looks exactly like a hang (a 12-min stall).
     print(f"  round {i}/{len(ANGLES)}  {angle:26s} -> "
           f"{len(candidates) - n_before} new, {len(candidates)} unique so far", flush=True)
 
@@ -643,10 +641,10 @@ for c in candidates[:8]:
 # ────────────────────────────────────────────────────────────── CODE 10
 code(r'''
 # Stage 3 threshold is DERIVED from the supported distribution. A typed constant cannot
-# work here: measured 5 Dec, absent probes score 10-25 on this 454k-word corpus (generic
+# work here: absent probes score 10-25 on this 454k-word corpus (generic
 # word overlap - "what/is/the/of"), so a hardcoded 1.0 retained ZERO questions.
 #   lower BM25_PERCENTILE -> stricter absence test, fewer items retained.
-# p10 retained only 40/449 on 5 Dec (starves the absent condition); p25 is the
+# p10 retained only 40/449 (starves the absent condition); p25 is the
 # strictest setting that still yields a usable set. The cell prints all four below.
 BM25_PERCENTILE = 0.25
 BM25_THRESHOLD = supported_scores[min(len(supported_scores) - 1,
@@ -673,7 +671,7 @@ def answer_in_corpus(a):
 cand_scores = [max_score(c["question"]) for c in candidates]
 
 # Make the threshold CHOICE visible instead of guessed: what would each percentile
-# admit? Measured 5 Dec: p10 retained only 40/449, which starves the absent condition.
+# admit? p10 retained only 40/449, which starves the absent condition.
 print("stage-3 yield at each percentile of the SUPPORTED distribution:")
 for p in (0.10, 0.25, 0.50, 0.75):
     t = supported_scores[min(len(supported_scores) - 1, int(len(supported_scores) * p))]
@@ -699,7 +697,7 @@ ABSENT = [{"question": c["question"], "gold": None, "expected_answer": c["answer
           for c in pool[:N_ABSENT]]
 
 # Report the CONSTRUCTED size (pool) separately from the size USED this run (ABSENT).
-# Printing len(ABSENT) here was a bug: on 5 Dec it showed "5 retained" when the filter
+# Printing len(ABSENT) here was a bug: it showed "5 retained" when the filter
 # had in fact kept 40 (62 + 347 + 5 != 449 exposed it).
 print(f"audit: {len(candidates)} generated -> {drop_sub} dropped by answer-substring check -> "
       f"{drop_bm25} dropped by BM25 threshold -> {len(pool)} retained")
@@ -1095,51 +1093,18 @@ md(r'''
 
 - [ ] `QUESTIONS_PATH` set and validated (config cell)
 - [ ] Smoke test passed, JSON parses, no OOM
-- [ ] `BM25_THRESHOLD` tuned from the printed score distribution
+- [ ] `BM25_THRESHOLD` derived from the printed score distribution
 - [ ] Absent audit line printed: *N generated → X dropped by substring check →
-      Y dropped by BM25 → Z retained* (copy these numbers into the paper)
+      Y dropped by BM25 → Z retained*
 - [ ] `logprob coverage` = 100% in the summary table (if not, investigate before the run)
 - [ ] Evidence token counts present per arm (mean ± SD column)
 - [ ] `MAX_Q = 293`
 - [ ] Runtime > **Save a copy to Drive** so a disconnect doesn't lose results
 - [ ] Re-run **every** cell top to bottom
 
-**Runtime estimate:** ~900 items × 3 arms, single-turn = roughly 3–6 h on a T4.
-Every ~30 min the run writes `results.json`, so a crash costs little.
+**Runtime estimate:** 386 questions × 3 arms = 1,158 evaluations, single-turn = roughly 3–6 h on a T4.
+The run checkpoints every 50 runs, so a crash costs little.
 
----
-
-## Interpretation guide — what would make this a paper, not a demo
-
-You are looking for **one** of these, stated in a single sentence in your conclusion:
-
-1. *Model-based memory reports higher confidence when evidence is absent* → it is
-   **overconfident**, and its robustness to noise hides that.
-2. *Retrieval-based memory has higher abstention accuracy despite lower accuracy* → it
-   **fails more gracefully**, which matters more in deployment.
-3. *Both are similarly overconfident* → **the memory paradigm does not determine
-   reliability**, which is itself a clean, publishable negative result.
-
-Any of the three is a good result. Do not go looking for whichever one the numbers
-happened to show — report what you found.
-
----
-
-## Disclosed limitations (copy into the paper)
-
-1. Single-turn MeMo protocol rather than the full structured multi-turn protocol.
-2. Deterministic exact-match/token-F1 scoring rather than MeMo's DeepEval LLM judge.
-3. A `confidence` field was added to all prompts to enable calibration measurement.
-4. float16 on T4 rather than the bfloat16 used in the original work.
-5. One dataset (NarrativeQA), one memory checkpoint, one executive model.
-6. The absent-evidence set is synthetic; it was filtered against the BM25 index **and**
-   checked by searching each question's expected answer as a substring of the corpus,
-   but not human-verified.
-7. The memory model's "I don't know" replies are **kept** in the memo arm's evidence
-   rather than discarded: they are that paradigm's own uncertainty signal, and dropping
-   them would silently give the memo arm less evidence. They are counted per run
-   (`memo_idk`) so the decision is auditable.
-8. BM25 `k = 4`, fixed a priori and never tuned.
 ''')
 
 # ────────────────────────────────────────────────────────────── assemble
