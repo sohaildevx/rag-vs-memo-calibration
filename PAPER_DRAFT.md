@@ -187,6 +187,8 @@ The practical implication is narrow and, within this setup, firm: a memory-as-a-
 
 **Code and data availability:** the experiment notebook, analysis code, and full results are available at `github.com/sohaildevx/rag-vs-memo-calibration`.
 
+**AI disclosure:** AI writing assistance was used in preparing this manuscript. All experimental work, data analysis, verification of results, and citation checking were performed and validated by the author, who is solely responsible for the content.
+
 ---
 
 ## References
