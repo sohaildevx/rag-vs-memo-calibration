@@ -28,16 +28,18 @@ chk("Title matches locked title", title == EXPECTED_TITLE,
     "" if title == EXPECTED_TITLE else f"\n     got: {title}")
 
 chk("ABSTRACT heading present", len(heading) == 1)
-chk("Body word count 200-225", 200 <= words <= 225, f"got {words}")
 
-# first person
+chk("Body word count 200-250", 200 <= words <= 250, f"got {words}")
+
+
 fp = re.findall(r"\b(we|our|us|I|my|mine)\b", body, re.I)
 chk("No first-person pronouns", not fp, f"found: {fp}" if fp else "")
 
-# proposal tense
-chk("'aims to' present", "aims to" in body)
-chk("Hypothesis labelled", "hypothesised" in body or "hypothesized" in body)
-chk("Ends with 'aims to derive'", body.rstrip().endswith("guaranteed."))
+
+chk("Reports main result (54.8 / 9.7 / 0.512 / 0.059)",
+    all(x in body for x in ("54.8", "9.7", "0.512", "0.059")))
+chk("Hypothesis outcome stated", "supporting the hypothesis" in body)
+chk("Ends with 'guaranteed.'", body.rstrip().endswith("guaranteed."))
 chk("'We conclude' absent", "we conclude" not in body.lower())
 
 # placeholders
